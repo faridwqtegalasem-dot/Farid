@@ -717,29 +717,70 @@ function renderSettings() {
 /* ================= Scan barcode ================= */
 let camStream = null, camTimer = null, camToken = 0, detector = null, scanBusy = false;
 let audioCtx = null;
+document.addEventListener('pointerdown', () => primeAudio(), { capture: true, passive: true });
 function primeAudio() {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
   } catch (e) { /* suara tidak tersedia */ }
 }
-function beep(freq, dur, jumlah) {
+function makeWav(freq, dur, jumlah) {
+  const rate = 16000, gap = 0.06;
+  const total = Math.floor(rate * (dur * jumlah + gap * (jumlah - 1)));
+  const buf = new ArrayBuffer(44 + total * 2), v = new DataView(buf);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + total * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i++) {
+    const t = i / rate;
+    const cyc = (t % (dur + gap));
+    let amp = 0;
+    if (cyc < dur) {
+      const env = 1 - cyc / dur;
+      amp = (Math.sin(2 * Math.PI * freq * t) >= 0 ? 1 : -1) * 0.95 * env;
+    }
+    v.setInt16(44 + i * 2, Math.round(amp * 32767), true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+let sndUrl = null;
+function getSnd() {
+  if (!sndUrl) sndUrl = {
+    ok: makeWav(1900, 0.09, 1),
+    none: makeWav(420, 0.18, 2),
+    stok: makeWav(220, 0.35, 1)
+  };
+  return sndUrl;
+}
+function webBeep(kind) {
   try {
     primeAudio();
-    if (!audioCtx) return;
-    for (let i = 0; i < (jumlah || 1); i++) {
-      const t = audioCtx.currentTime + i * (dur + 0.06);
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.type = 'square';
-      o.frequency.value = freq;
-      g.gain.setValueAtTime(0.18, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const seq = kind === 'ok' ? [[1900, 0.09]] : kind === 'none' ? [[420, 0.18], [420, 0.18]] : [[220, 0.35]];
+    let t0 = audioCtx.currentTime;
+    seq.forEach(([f, d]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.5, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
       o.connect(g); g.connect(audioCtx.destination);
-      o.start(t); o.stop(t + dur);
-    }
+      o.start(t0); o.stop(t0 + d);
+      t0 += d + 0.06;
+    });
   } catch (e) { /* abaikan */ }
 }
+function beep(kind) {
+  // Pakai file suara saja; cadangan Web Audio hanya jika file gagal diputar
+  try {
+    const a = new Audio(getSnd()[kind]);
+    a.volume = 1;
+    const pr = a.play();
+    if (pr && pr.catch) pr.catch(() => webBeep(kind));
+  } catch (e) { webBeep(kind); }
+}
+
 const lastSeen = {};
 
 function renderScan() {
@@ -848,11 +889,11 @@ function handleCode(raw, dariKamera) {
   }
   const hasil = addByCode(code);
   if (hasil === 'ok') {
-    beep(1900, 0.09);
+    beep('ok');
     if (navigator.vibrate) navigator.vibrate(60);
     if (view === 'scan') renderScanCart();
   } else if (hasil === 'none') {
-    beep(420, 0.18, 2);
+    beep('none');
     if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
     openDlg(formBarang(null, code));
     setTimeout(() => $('#bnama') && $('#bnama').focus(), 50);
@@ -864,7 +905,7 @@ function addByCode(code) {
   if (!b) return 'none';
   const sudah = cart.filter(l => l.itemId === b.id).reduce((a, l) => a + l.qty, 0);
   if (b.stok !== null && r2(sudah + 1) > b.stok + 1e-9) {
-    beep(220, 0.35);
+    beep('stok');
     toast('Stok ' + b.name + ' habis. Sisa ' + fmt(r2(b.stok - sudah)) + ' ' + unitLabel(b.unit));
     return 'stok';
   }
