@@ -1,0 +1,17 @@
+{
+  "name": "Catatan Jualan",
+  "short_name": "Jualan",
+  "description": "Catat barang yang terjual dan lihat rekap harian.",
+  "lang": "id",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#EAF3FF",
+  "theme_color": "#1E6FE8",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
