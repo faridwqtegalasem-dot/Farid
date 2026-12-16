@@ -716,6 +716,30 @@ function renderSettings() {
 
 /* ================= Scan barcode ================= */
 let camStream = null, camTimer = null, camToken = 0, detector = null, scanBusy = false;
+let audioCtx = null;
+function primeAudio() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { /* suara tidak tersedia */ }
+}
+function beep(freq, dur, jumlah) {
+  try {
+    primeAudio();
+    if (!audioCtx) return;
+    for (let i = 0; i < (jumlah || 1); i++) {
+      const t = audioCtx.currentTime + i * (dur + 0.06);
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'square';
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + dur);
+    }
+  } catch (e) { /* abaikan */ }
+}
 const lastSeen = {};
 
 function renderScan() {
@@ -724,6 +748,7 @@ function renderScan() {
 }
 
 function renderScanShell() {
+  primeAudio();
   $('#v').innerHTML = `
     <div class="c" style="padding:12px">
       <div class="cam-wrap">
@@ -823,9 +848,11 @@ function handleCode(raw, dariKamera) {
   }
   const hasil = addByCode(code);
   if (hasil === 'ok') {
+    beep(1900, 0.09);
     if (navigator.vibrate) navigator.vibrate(60);
     if (view === 'scan') renderScanCart();
   } else if (hasil === 'none') {
+    beep(420, 0.18, 2);
     if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
     openDlg(formBarang(null, code));
     setTimeout(() => $('#bnama') && $('#bnama').focus(), 50);
@@ -837,6 +864,7 @@ function addByCode(code) {
   if (!b) return 'none';
   const sudah = cart.filter(l => l.itemId === b.id).reduce((a, l) => a + l.qty, 0);
   if (b.stok !== null && r2(sudah + 1) > b.stok + 1e-9) {
+    beep(220, 0.35);
     toast('Stok ' + b.name + ' habis. Sisa ' + fmt(r2(b.stok - sudah)) + ' ' + unitLabel(b.unit));
     return 'stok';
   }
