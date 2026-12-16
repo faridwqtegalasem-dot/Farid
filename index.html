@@ -218,6 +218,7 @@ let editDraft = null;
 let pendingImport = null;
 let histSub = 'transaksi';   // transaksi | rekap
 let histDate = today();
+let itemSearch = '';
 
 /* ================= Tema terang/gelap ================= */
 function getTema() { const t = lsGet('jualan.tema', 'sistem'); return ['sistem', 'light', 'dark'].includes(t) ? t : 'sistem'; }
@@ -540,7 +541,30 @@ function renderItems() {
       <div class="c"><button class="btn" data-act="tambahBarang">＋ Tambah barang</button></div>`;
     return;
   }
-  const list = D.items.slice().sort((a, b) => a.name.localeCompare(b.name, 'id')).map(b => `
+  $('#v').innerHTML = `
+    <div class="c">
+      <div class="row" style="margin-bottom:10px"><h3 style="margin:0">Daftar barang</h3>
+        <button class="pill" data-act="tambahBarang">＋ Tambah</button></div>
+      <div class="fr" style="margin-bottom:0"><label for="isearch">Cari barang</label>
+        <input id="isearch" type="search" placeholder="Ketik nama barang, contoh: bens" value="${esc(itemSearch)}"></div>
+      <div id="ilist" style="margin-top:8px"></div>
+    </div>
+    <p class="note" style="padding:0 6px">Mengubah harga hanya berlaku untuk penjualan berikutnya. Riwayat lama tetap memakai harga saat itu.</p>`;
+  renderItemList();
+}
+
+function renderItemList() {
+  const box = $('#ilist');
+  if (!box) return;
+  const q = itemSearch.trim().toLowerCase();
+  const list = D.items
+    .filter(b => !q || b.name.toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  if (!list.length) {
+    box.innerHTML = `<div class="empty"><b>Tidak ditemukan</b>Tidak ada barang dengan nama "${esc(itemSearch.trim())}".</div>`;
+    return;
+  }
+  box.innerHTML = list.map(b => `
     <div class="li">
       <div class="cir">${esc(b.name.charAt(0).toUpperCase())}</div>
       <div><b>${esc(b.name)}</b><span class="sm">${rp(b.price)} / ${unitLabel(b.unit)}${b.stok !== null ? ' · stok ' + fmt(b.stok) + ' ' + unitLabel(b.unit) : ''}</span></div>
@@ -548,10 +572,6 @@ function renderItems() {
       <button class="ib" data-act="editBarang" data-id="${esc(b.id)}" aria-label="Edit">✎</button>
       <button class="ib red" data-act="hapusBarang" data-id="${esc(b.id)}" aria-label="Hapus">🗑</button>
     </div>`).join('');
-  $('#v').innerHTML = `
-    <div class="c"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Daftar barang</h3>
-      <button class="pill" data-act="tambahBarang">＋ Tambah</button></div>${list}</div>
-    <p class="note" style="padding:0 6px">Mengubah harga hanya berlaku untuk penjualan berikutnya. Riwayat lama tetap memakai harga saat itu.</p>`;
 }
 
 /* ================= Render: riwayat ================= */
@@ -1037,6 +1057,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'sval') { sellInput = e.target.value; updatePreview(); }
   else if (e.target.id === 'ssearch') { sellSearch = e.target.value; renderChips(); }
   else if (e.target.id === 'bayar') { bayarInput = e.target.value; updateKembali(); }
+  else if (e.target.id === 'isearch') { itemSearch = e.target.value; renderItemList(); }
 });
 
 document.addEventListener('change', e => {
