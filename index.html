@@ -112,6 +112,15 @@ main{position:relative;z-index:2;margin-top:-52px;padding:0 14px 120px}
 .ib.s{width:28px;height:28px;border-radius:9px;font-size:12px}
 .quick button.on{background:linear-gradient(135deg,#3D9BFF,#1668E0);color:#fff}
 .quick button small{display:block;font-size:11px;font-weight:600;opacity:.9}
+[hidden]{display:none!important}
+.cam-wrap{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:4/3;width:100%}
+.cam-wrap video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cam-frame{position:absolute;left:12%;right:12%;top:24%;bottom:24%;border:3px solid #FFC928;border-radius:16px;box-shadow:0 0 0 999px rgba(5,15,40,.35);pointer-events:none}
+.cam-msg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.7);padding:0 10px}
+.qty{display:flex;align-items:center;gap:6px;font-weight:800}
+.qty span{min-width:34px;text-align:center}
+nav .ctr em{width:58px;height:58px;margin-top:-30px;background:linear-gradient(135deg,#3D9BFF,#1668E0);color:#fff;border:4px solid var(--card);box-shadow:0 8px 18px rgba(30,111,232,.35)}
+nav .ctr svg{display:block}
 nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;display:flex;background:var(--card);border-radius:24px 24px 0 0;padding:10px 6px calc(env(safe-area-inset-bottom,0px) + 8px);box-shadow:0 -6px 22px rgba(30,111,232,.14);z-index:5}
 nav button{flex:1;border:0;background:none;color:var(--mut);font-weight:600;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0 8px;position:relative;cursor:pointer}
 nav button em{width:40px;height:40px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--ink);font-style:normal;font-size:18px}
@@ -185,7 +194,7 @@ let D = null;
 const dKey = id => 'jualan.d.' + id;
 
 const normLine = l => ({ itemId: l.itemId ?? null, name: String(l.name || ''), unit: l.unit || 'pcs', price: Number(l.price) || 0, qty: Number(l.qty) || 0, total: Number(l.total) || 0 });
-const normItem = x => ({ id: x.id, name: String(x.name || ''), price: Number(x.price) || 0, unit: x.unit || 'pcs', stok: (x.stok === null || x.stok === undefined) ? null : Number(x.stok), ukuran: x.ukuran || null });
+const normItem = x => ({ id: x.id, name: String(x.name || ''), price: Number(x.price) || 0, unit: x.unit || 'pcs', stok: (x.stok === null || x.stok === undefined) ? null : Number(x.stok), ukuran: x.ukuran || null, barcode: x.barcode ? (String(x.barcode).trim() || null) : null });
 const normTx = x => {
   if (Array.isArray(x.lines)) {
     return { id: x.id, date: x.date, time: x.time || '00:00', total: Number(x.total) || 0, bayar: x.bayar ?? null, kembali: x.kembali ?? null, lines: x.lines.map(normLine) };
@@ -200,7 +209,7 @@ function bacaD(d) {
 }
 function simpanD() { return lsSet(dKey(aktif), D); }
 function bukaWarung(id) { D = bacaD(lsGet(dKey(id), null)); aktif = id; setAktif(id); }
-function keluarWarung() { aktif = null; D = null; setAktif(null); loginId = null; loginMode = 'pilih'; view = 'home'; }
+function keluarWarung() { stopCam(); aktif = null; D = null; setAktif(null); loginId = null; loginMode = 'pilih'; view = 'home'; }
 const namaWarung = () => { const w = warungs.find(x => x.id === aktif); return w ? w.name : ''; };
 
 /* ================= State ================= */
@@ -303,14 +312,16 @@ function kurangiStok(lines, sign) {
 const TABS = [
   { id: 'home', label: 'Beranda', icon: '🏠' },
   { id: 'sell', label: 'Jual', icon: '🛒' },
+  { id: 'scan', label: 'Scan', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8"/></svg>', center: true },
   { id: 'items', label: 'Barang', icon: '📦' },
   { id: 'history', label: 'Riwayat', icon: '🧾' }
 ];
-const JUDUL = { sell: 'Catat penjualan', items: 'Daftar barang', history: 'Riwayat transaksi', settings: 'Setelan warung' };
+const JUDUL = { sell: 'Catat penjualan', items: 'Daftar barang', history: 'Riwayat transaksi', settings: 'Setelan warung', scan: 'Scan barang' };
 
 function renderNav() {
   $('#nv').innerHTML = TABS.map(t =>
-    `<button class="${t.id === view ? 'on' : ''}" data-go="${t.id}"><em>${t.icon}</em>${t.label}</button>`).join('');
+    `<button class="${t.center ? 'ctr ' : ''}${t.id === view ? 'on' : ''}" data-go="${t.id}"><em>${t.icon}</em>${t.label}</button>`
+  ).join('');
 }
 
 function renderHeader() {
@@ -536,7 +547,7 @@ function renderSell() {
 
 function renderChips() {
   const q = sellSearch.trim().toLowerCase();
-  const cocok = D.items.filter(b => !q || b.name.toLowerCase().includes(q)).slice(0, 8);
+  const cocok = D.items.filter(b => !q || b.name.toLowerCase().includes(q) || (b.barcode || '').toLowerCase().includes(q)).slice(0, 8);
   const box = $('#chips');
   if (!box) return;
   box.innerHTML = cocok.length
@@ -594,7 +605,7 @@ function renderItemList() {
   if (!box) return;
   const q = itemSearch.trim().toLowerCase();
   const list = D.items
-    .filter(b => !q || b.name.toLowerCase().includes(q))
+    .filter(b => !q || b.name.toLowerCase().includes(q) || (b.barcode || '').toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   if (!list.length) {
     box.innerHTML = `<div class="empty"><b>Tidak ditemukan</b>Tidak ada barang dengan nama "${esc(itemSearch.trim())}".</div>`;
@@ -703,6 +714,139 @@ function renderSettings() {
     <input type="file" id="fimpor" accept="application/json,.json" hidden>`;
 }
 
+/* ================= Scan barcode ================= */
+let camStream = null, camTimer = null, camToken = 0, detector = null, scanBusy = false;
+const lastSeen = {};
+
+function renderScan() {
+  if (!$('#cam')) renderScanShell();
+  renderScanCart();
+}
+
+function renderScanShell() {
+  $('#v').innerHTML = `
+    <div class="c" style="padding:12px">
+      <div class="cam-wrap">
+        <video id="cam" autoplay playsinline muted></video>
+        <div class="cam-frame"></div>
+        <div class="cam-msg" id="camMsg">Membuka kamera…</div>
+      </div>
+      <div class="fr" style="margin:12px 0 0"><label for="scanmanual">Scanner kabel/bluetooth, atau ketik barcode lalu Enter</label>
+        <input id="scanmanual" type="text" autocomplete="off" placeholder="Contoh: 8998866200011"></div>
+    </div>
+    <div class="c">
+      <div class="row"><h3 style="margin:0">Keranjang</h3><span class="sm" id="scancount"></span></div>
+      <div id="scanlist" style="margin-top:8px"></div>
+      <div class="row" style="border-top:1px solid var(--line);padding-top:12px;margin:8px 0 12px"><b>Total</b><div class="amt" id="scantotal" style="font-size:18px"></div></div>
+      <div class="fr"><label for="bayar">Uang diterima (opsional)</label>
+        <input type="number" id="bayar" inputmode="numeric" min="0" placeholder="Contoh: 20000"></div>
+      <div class="kembali" id="kembali"></div>
+      <div class="fr"><label for="sdate">Tanggal penjualan</label><input type="date" id="sdate"></div>
+      <button class="btn" id="scansimpan" data-act="simpanTx">Simpan transaksi</button>
+      <div class="bts"><button class="btn sec" data-act="kosongkan">Kosongkan</button></div>
+    </div>`;
+  startCam();
+}
+
+function renderScanCart() {
+  const list = $('#scanlist'); if (!list) return;
+  const total = cart.reduce((a, l) => a + l.total, 0);
+  list.innerHTML = cart.length ? cart.map((l, i) => `
+    <div class="li">
+      <div style="flex:1;min-width:0"><b>${esc(l.name)}</b><span class="sm">${rp(l.price)} / ${unitLabel(l.unit)}</span></div>
+      <div class="qty" style="flex:none">
+        <button class="ib s" data-act="scanQty" data-i="${i}" data-d="-1" aria-label="Kurangi">−</button>
+        <span>${fmt(l.qty)}</span>
+        <button class="ib s" data-act="scanQty" data-i="${i}" data-d="1" aria-label="Tambah">+</button>
+      </div>
+      <div class="amt" style="flex:none;min-width:80px;text-align:right">${rp(l.total)}</div>
+    </div>`).join('')
+    : `<div class="empty"><b>Keranjang kosong</b>Scan barcode barang, atau ketik barcode di atas lalu Enter.</div>`;
+  $('#scantotal').textContent = rp(total);
+  $('#scancount').textContent = cart.length ? cart.length + ' jenis barang' : '';
+  $('#scansimpan').disabled = !cart.length;
+  const by = $('#bayar'); if (by && by.value !== bayarInput) by.value = bayarInput;
+  const sd = $('#sdate'); if (sd) sd.value = sellDate;
+  updateKembali();
+}
+
+async function startCam() {
+  stopCam();
+  const my = camToken;
+  const setMsg = t => { const m = $('#camMsg'); if (m) m.textContent = t; };
+  if (!$('#cam')) return;
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setMsg('Kamera scan tidak didukung di browser ini. Pakai kolom di bawah.');
+    return;
+  }
+  try {
+    detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code'] });
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (my !== camToken || !$('#cam')) { s.getTracks().forEach(t => t.stop()); return; }
+    camStream = s;
+    const v = $('#cam');
+    v.srcObject = s;
+    await v.play().catch(() => {});
+    if (my !== camToken) return;
+    camTimer = setInterval(scanTick, 350);
+    setMsg('Arahkan barcode ke dalam kotak');
+  } catch (e) {
+    if (my === camToken) { stopCam(); setMsg('Kamera tidak bisa dibuka. Izinkan kamera untuk Chrome di pengaturan HP.'); }
+  }
+}
+
+function stopCam() {
+  camToken++;
+  clearInterval(camTimer); camTimer = null;
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  detector = null;
+}
+
+async function scanTick() {
+  const v = $('#cam');
+  if (!v || !detector || dlg.open || scanBusy || v.readyState < 2) return;
+  scanBusy = true;
+  try {
+    const codes = await detector.detect(v);
+    codes.forEach(c => handleCode(c.rawValue, true));
+  } catch (e) { /* frame belum siap, coba lagi */ }
+  scanBusy = false;
+}
+
+function handleCode(raw, dariKamera) {
+  const code = String(raw || '').trim();
+  if (!code || !aktif || !D) return;
+  if (dariKamera) {
+    const now = Date.now();
+    if (lastSeen[code] && now - lastSeen[code] < 2000) return;
+    lastSeen[code] = now;
+  }
+  const hasil = addByCode(code);
+  if (hasil === 'ok') {
+    if (navigator.vibrate) navigator.vibrate(60);
+    if (view === 'scan') renderScanCart();
+  } else if (hasil === 'none') {
+    if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+    openDlg(formBarang(null, code));
+    setTimeout(() => $('#bnama') && $('#bnama').focus(), 50);
+  }
+}
+
+function addByCode(code) {
+  const b = D.items.find(x => x.barcode === code);
+  if (!b) return 'none';
+  const sudah = cart.filter(l => l.itemId === b.id).reduce((a, l) => a + l.qty, 0);
+  if (b.stok !== null && r2(sudah + 1) > b.stok + 1e-9) {
+    toast('Stok ' + b.name + ' habis. Sisa ' + fmt(r2(b.stok - sudah)) + ' ' + unitLabel(b.unit));
+    return 'stok';
+  }
+  const l = cart.find(x => x.itemId === b.id);
+  if (l) { l.qty = r2(l.qty + 1); l.total = Math.round(l.price * l.qty); }
+  else cart.push({ itemId: b.id, name: b.name, unit: b.unit, price: b.price, qty: 1, total: b.price });
+  toast('+1 ' + b.name);
+  return 'ok';
+}
+
 /* ================= Render utama ================= */
 function render() {
   if (!aktif || !D) { renderLogin(); return; }
@@ -713,18 +857,20 @@ function render() {
   else if (view === 'items') renderItems();
   else if (view === 'history') renderHistory();
   else if (view === 'settings') renderSettings();
+  else if (view === 'scan') renderScan();
 }
-function go(v) { view = v; window.scrollTo(0, 0); render(); }
+function go(v) { if (view === 'scan' && v !== 'scan') stopCam(); view = v; window.scrollTo(0, 0); render(); }
 
 /* ================= Formulir ================= */
-function formBarang(b) {
+function formBarang(b, pre) {
   const edit = !!b;
   const unit = b ? b.unit : 'pcs';
   const lacak = b ? b.stok !== null : false;
   return `
-    <h3>${edit ? 'Edit barang' : 'Tambah barang baru'}</h3>
+    <h3>${edit ? 'Edit barang' : (pre ? 'Barang baru dari scan' : 'Tambah barang baru')}</h3>
     <div class="fr"><label for="bnama">Nama barang</label>
       <input id="bnama" type="text" maxlength="60" placeholder="Contoh: Pertalite / Telur / Kopi Susu" value="${edit ? esc(b.name) : ''}"></div>
+    <div class="fr"><label for="bbarcode">Barcode (opsional)</label><input id="bbarcode" type="text" maxlength="40" autocomplete="off" placeholder="Scan atau ketik" value="${esc(b ? (b.barcode || '') : (pre || ''))}"></div>
     <div class="fr"><label for="bunit">Satuan</label>
       <select id="bunit">
         <option value="pcs" ${unit === 'pcs' ? 'selected' : ''}>pcs (per buah)</option>
@@ -749,7 +895,7 @@ function formBarang(b) {
     </div>`;
 }
 
-function readBarang() {
+function readBarang(selfId) {
   const nama = $('#bnama').value.trim();
   const unit = $('#bunit').value;
   const harga = Math.round(Number($('#bharga').value));
@@ -763,7 +909,9 @@ function readBarang() {
     const q = Math.round(Number($('#bq').value)), h = Math.round(Number($('#bh').value));
     if ((q > 0) || (h > 0)) ukuran = { q: q > 0 ? q : null, h: h > 0 ? h : null };
   }
-  return { nama, unit, harga, stok: lacak ? r2(stok) : null, ukuran };
+  const bc = ($('#bbarcode') ? $('#bbarcode').value.trim() : '') || null;
+  if (bc && D.items.some(x => x.barcode === bc && x.id !== selfId)) { toast('Barcode itu sudah dipakai barang lain'); return null; }
+  return { nama, unit, harga, stok: lacak ? r2(stok) : null, ukuran, barcode: bc };
 }
 
 function konfirmasi(judul, pesan, aksi, id, label) {
@@ -955,18 +1103,23 @@ const ACT = {
     setTimeout(() => $('#bnama') && $('#bnama').focus(), 50);
   },
   simpanBarang() {
-    const d = readBarang(); if (!d) return;
-    D.items.push({ id: uid(), name: d.nama, price: d.harga, unit: d.unit, stok: d.stok, ukuran: d.ukuran });
-    if (simpanD()) { closeDlg(); toast('Barang ditambahkan'); render(); }
+    const d = readBarang(null); if (!d) return;
+    const it = { id: uid(), name: d.nama, price: d.harga, unit: d.unit, stok: d.stok, ukuran: d.ukuran, barcode: d.barcode };
+    D.items.push(it);
+    if (simpanD()) {
+      closeDlg();
+      if (view === 'scan' && it.barcode) addByCode(it.barcode); else toast('Barang ditambahkan');
+      render();
+    }
   },
   editBarang(el) {
     const b = D.items.find(x => x.id === el.dataset.id); if (!b) return;
     openDlg(formBarang(b));
   },
   updateBarang(el) {
-    const d = readBarang(); if (!d) return;
+    const d = readBarang(el.dataset.id); if (!d) return;
     const b = D.items.find(x => x.id === el.dataset.id); if (!b) return;
-    b.name = d.nama; b.price = d.harga; b.unit = d.unit; b.stok = d.stok; b.ukuran = d.ukuran;
+    b.name = d.nama; b.price = d.harga; b.unit = d.unit; b.stok = d.stok; b.ukuran = d.ukuran; b.barcode = d.barcode;
     if (simpanD()) { closeDlg(); toast('Barang diperbarui'); render(); }
   },
   hapusBarang(el) {
@@ -1056,6 +1209,21 @@ const ACT = {
   },
 
   // setelan
+  scanQty(el) {
+    const i = Number(el.dataset.i), d = Number(el.dataset.d);
+    const l = cart[i]; if (!l) return;
+    const step = l.unit === 'pcs' ? 1 : 0.25;
+    const q = r2(l.qty + d * step);
+    if (q <= 0) { cart.splice(i, 1); render(); return; }
+    const b = D.items.find(x => x.id === l.itemId);
+    if (d > 0 && b && b.stok !== null) {
+      const sudah = cart.filter(x => x.itemId === l.itemId).reduce((a, x) => a + x.qty, 0);
+      if (r2(sudah + step) > b.stok + 1e-9) { toast('Stok tidak cukup. Sisa ' + fmt(r2(b.stok - sudah)) + ' ' + unitLabel(b.unit)); return; }
+    }
+    l.qty = q; l.total = Math.round(l.price * q);
+    render();
+  },
+  kosongkan() { cart = []; bayarInput = ''; render(); toast('Keranjang dikosongkan'); },
   tema(el) { lsSet('jualan.tema', el.dataset.t); applyTema(); render(); },
   simpanNama() {
     const nama = $('#wnama').value.trim();
@@ -1120,6 +1288,8 @@ document.addEventListener('change', e => {
     render();
   } else if (id === 'bunit') {
     const box = $('#bukuran'); if (box) box.hidden = e.target.value !== 'kg';
+  } else if (id === 'blacak') {
+    const bx = $('#bstokbox'); if (bx) bx.hidden = !e.target.checked;
   } else if (id === 'hdate') {
     histDate = e.target.value || today();
     render();
@@ -1147,6 +1317,19 @@ document.addEventListener('keydown', e => {
   }
 });
 
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target && e.target.id === 'scanmanual') {
+    e.preventDefault();
+    const v = e.target.value.trim();
+    if (!v) return;
+    e.target.value = '';
+    handleCode(v, false);
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopCam();
+  else if (view === 'scan' && $('#cam')) startCam();
+});
 dlg.addEventListener('click', e => { if (e.target === dlg) closeDlg(); });
 
 /* ================= Mulai ================= */
