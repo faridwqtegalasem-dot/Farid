@@ -110,6 +110,8 @@ main{position:relative;z-index:2;margin-top:-52px;padding:0 14px 120px}
 .tamt{font-weight:800;font-size:13px;white-space:nowrap}
 .tact{display:flex;gap:4px}
 .ib.s{width:28px;height:28px;border-radius:9px;font-size:12px}
+.quick button.on{background:linear-gradient(135deg,#3D9BFF,#1668E0);color:#fff}
+.quick button small{display:block;font-size:11px;font-weight:600;opacity:.9}
 nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;display:flex;background:var(--card);border-radius:24px 24px 0 0;padding:10px 6px calc(env(safe-area-inset-bottom,0px) + 8px);box-shadow:0 -6px 22px rgba(30,111,232,.14);z-index:5}
 nav button{flex:1;border:0;background:none;color:var(--mut);font-weight:600;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0 8px;position:relative;cursor:pointer}
 nav button em{width:40px;height:40px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--ink);font-style:normal;font-size:18px}
@@ -183,7 +185,7 @@ let D = null;
 const dKey = id => 'jualan.d.' + id;
 
 const normLine = l => ({ itemId: l.itemId ?? null, name: String(l.name || ''), unit: l.unit || 'pcs', price: Number(l.price) || 0, qty: Number(l.qty) || 0, total: Number(l.total) || 0 });
-const normItem = x => ({ id: x.id, name: String(x.name || ''), price: Number(x.price) || 0, unit: x.unit || 'pcs', stok: (x.stok === null || x.stok === undefined) ? null : Number(x.stok) });
+const normItem = x => ({ id: x.id, name: String(x.name || ''), price: Number(x.price) || 0, unit: x.unit || 'pcs', stok: (x.stok === null || x.stok === undefined) ? null : Number(x.stok), ukuran: x.ukuran || null });
 const normTx = x => {
   if (Array.isArray(x.lines)) {
     return { id: x.id, date: x.date, time: x.time || '00:00', total: Number(x.total) || 0, bayar: x.bayar ?? null, kembali: x.kembali ?? null, lines: x.lines.map(normLine) };
@@ -219,6 +221,7 @@ let pendingImport = null;
 let histSub = 'transaksi';   // transaksi | rekap
 let histDate = today();
 let itemSearch = '';
+let sellUkuran = 1;   // 0.25 | 0.5 | 1 (kg)
 
 /* ================= Tema terang/gelap ================= */
 function getTema() { const t = lsGet('jualan.tema', 'sistem'); return ['sistem', 'light', 'dark'].includes(t) ? t : 'sistem'; }
@@ -257,6 +260,20 @@ function hitung(b, mode, raw) {
   const qty = r2(raw);
   if (qty <= 0) return null;
   return { qty, total: Math.round(b.price * qty) };
+}
+
+// Harga per bungkus untuk ukuran ¼, ½, atau 1 kg
+function hargaUkuran(b, size) {
+  if (size === 1) return b.price;
+  const v = b.ukuran && (size === 0.25 ? b.ukuran.q : b.ukuran.h);
+  return v > 0 ? v : Math.round(b.price * size);
+}
+// Hitung dari jumlah bungkus; mengembalikan qty (kg), total, dan harga per kg
+function hitungUkuran(b, size, packs) {
+  if (!b || !Number.isInteger(packs) || packs < 1) return null;
+  const total = hargaUkuran(b, size) * packs;
+  const qty = r2(size * packs);
+  return { qty, total, price: Math.round(total / qty) };
 }
 
 // Rentang tanggal untuk rekap
@@ -439,30 +456,49 @@ function renderSell() {
   }
   const sel = D.items.find(b => b.id === sellSel) || null;
   if (!sel) sellSel = null;
-  const berat = sel && isBerat(sel.unit);
-  if (sel && !berat) sellMode = 'qty';
+  const curah = !!sel && sel.unit === 'kg';
+  const berat = !!sel && isBerat(sel.unit);
+  if (sel && !curah && sellMode === 'ukuran') sellMode = 'qty';
+  if (sel && sel.unit === 'pcs') sellMode = 'qty';
 
   let panel = '';
   if (sel) {
-    const seg = berat ? `
-      <div class="seg">
-        <button class="${sellMode === 'qty' ? 'on' : ''}" data-act="mode" data-m="qty">${sel.unit === 'kg' ? 'Berat (kg)' : 'Liter'}</button>
+    let seg = '';
+    if (curah) {
+      seg = `<div class="seg">
+        <button class="${sellMode === 'ukuran' ? 'on' : ''}" data-act="mode" data-m="ukuran">Ukuran</button>
+        <button class="${sellMode === 'qty' ? 'on' : ''}" data-act="mode" data-m="qty">Berat (kg)</button>
         <button class="${sellMode === 'rp' ? 'on' : ''}" data-act="mode" data-m="rp">Nominal (Rp)</button>
-      </div>` : '';
-    const quick = berat && sellMode === 'qty' ? `
-      <div class="quick">
+      </div>`;
+    } else if (sel.unit === 'liter') {
+      seg = `<div class="seg">
+        <button class="${sellMode === 'qty' ? 'on' : ''}" data-act="mode" data-m="qty">Liter</button>
+        <button class="${sellMode === 'rp' ? 'on' : ''}" data-act="mode" data-m="rp">Nominal (Rp)</button>
+      </div>`;
+    }
+
+    let quick = '';
+    if (curah && sellMode === 'ukuran') {
+      quick = `<div class="quick">${[[0.25, '¼ kg'], [0.5, '½ kg'], [1, '1 kg']].map(([v, l]) =>
+        `<button class="${sellUkuran === v ? 'on' : ''}" data-act="ukuran" data-s="${v}">${l}<small>${rp(hargaUkuran(sel, v))}</small></button>`).join('')}</div>`;
+    } else if (berat && sellMode === 'qty' && sel.unit === 'kg') {
+      quick = `<div class="quick">
         <button data-act="quick" data-v="0.25">¼</button>
         <button data-act="quick" data-v="0.5">½</button>
-        <button data-act="quick" data-v="1">1</button>
-      </div>` : '';
-    const label = berat && sellMode === 'rp' ? 'Nominal (Rp)'
-      : berat ? (sel.unit === 'kg' ? 'Berat (kg)' : 'Jumlah (liter)') : 'Jumlah (pcs)';
+        <button data-act="quick" data-v="1">1</button></div>`;
+    }
+
+    const label = sellMode === 'ukuran' ? 'Jumlah bungkus'
+      : sellMode === 'rp' ? 'Nominal (Rp)'
+      : berat ? (sel.unit === 'kg' ? 'Berat (kg)' : 'Jumlah (liter)')
+      : 'Jumlah (pcs)';
+    const desimal = berat && sellMode === 'qty';
     const stokInfo = sel.stok !== null ? `<div class="sm">Sisa stok: ${fmt(sel.stok)} ${unitLabel(sel.unit)}</div>` : '';
     panel = `
       <div class="fr"><label>Barang dipilih</label><div style="font-weight:800">${esc(sel.name)} · ${rp(sel.price)}/${unitLabel(sel.unit)}</div>${stokInfo}</div>
       ${seg}
       <div class="fr"><label for="sval">${label}</label>
-        <input type="number" id="sval" inputmode="${berat ? 'decimal' : 'numeric'}" step="${berat ? 'any' : '1'}" min="0" value="${esc(sellInput)}" placeholder="${berat && sellMode === 'rp' ? 'Contoh: 10000' : ''}"></div>
+        <input type="number" id="sval" inputmode="${desimal ? 'decimal' : 'numeric'}" step="${desimal ? 'any' : '1'}" min="0" value="${esc(sellInput)}" placeholder="${sellMode === 'rp' ? 'Contoh: 10000' : ''}"></div>
       ${quick}
       <div class="prev"><div><small id="pinfo" style="opacity:.9">Subtotal</small><div id="ptotal"><b>Rp 0</b></div></div>
         <button class="pill" data-act="tambahKeranjang">＋ Keranjang</button></div>`;
@@ -513,7 +549,7 @@ function updatePreview() {
   const el = $('#sval');
   if (!sel || !el) return;
   const raw = parseFloat(String(el.value).replace(',', '.'));
-  const h = hitung(sel, sellMode, raw);
+  const h = (sel.unit === 'kg' && sellMode === 'ukuran') ? hitungUkuran(sel, sellUkuran, raw) : hitung(sel, sellMode, raw);
   const info = $('#pinfo');
   if (h) {
     $('#ptotal').innerHTML = `<b>${rp(h.total)}</b>`;
@@ -697,6 +733,12 @@ function formBarang(b) {
       </select></div>
     <div class="fr"><label for="bharga">Harga per satuan (Rp)</label>
       <input id="bharga" type="number" inputmode="numeric" min="0" step="1" placeholder="Contoh: 26500" value="${edit ? b.price : ''}"></div>
+    <div id="bukuran" ${unit === 'kg' ? '' : 'hidden'}>
+      <div class="fr"><label for="bq">Harga ¼ kg (kosongkan = 25% dari harga per kg)</label>
+        <input id="bq" type="number" inputmode="numeric" min="0" step="1" placeholder="Otomatis" value="${b && b.ukuran && b.ukuran.q ? b.ukuran.q : ''}"></div>
+      <div class="fr"><label for="bh">Harga ½ kg (kosongkan = 50% dari harga per kg)</label>
+        <input id="bh" type="number" inputmode="numeric" min="0" step="1" placeholder="Otomatis" value="${b && b.ukuran && b.ukuran.h ? b.ukuran.h : ''}"></div>
+    </div>
     <label class="cek"><input type="checkbox" id="blacak" ${lacak ? 'checked' : ''}> Catat stok barang ini</label>
     <div class="fr" id="bstokbox" ${lacak ? '' : 'hidden'}><label for="bstok">Stok sekarang</label>
       <input id="bstok" type="number" inputmode="decimal" min="0" step="any" value="${lacak ? b.stok : ''}" placeholder="Contoh: 20"></div>
@@ -716,7 +758,12 @@ function readBarang() {
   if (!nama) { toast('Nama barang belum diisi'); return null; }
   if (!$('#bharga').value || isNaN(harga) || harga <= 0) { toast('Harga belum valid'); return null; }
   if (lacak && (!isFinite(stok) || stok < 0)) { toast('Isi stok dengan angka 0 atau lebih'); return null; }
-  return { nama, unit, harga, stok: lacak ? r2(stok) : null };
+  let ukuran = null;
+  if (unit === 'kg') {
+    const q = Math.round(Number($('#bq').value)), h = Math.round(Number($('#bh').value));
+    if ((q > 0) || (h > 0)) ukuran = { q: q > 0 ? q : null, h: h > 0 ? h : null };
+  }
+  return { nama, unit, harga, stok: lacak ? r2(stok) : null, ukuran };
 }
 
 function konfirmasi(judul, pesan, aksi, id, label) {
@@ -850,7 +897,13 @@ const ACT = {
   salin() { salinRekap(); },
 
   // jual
-  pilihBarang(el) { sellSel = el.dataset.id; sellInput = '1'; sellMode = 'qty'; render(); },
+  pilihBarang(el) {
+    sellSel = el.dataset.id; sellInput = '1';
+    const b = D.items.find(x => x.id === sellSel);
+    sellMode = b && b.unit === 'kg' ? 'ukuran' : 'qty';
+    render();
+  },
+  ukuran(el) { sellUkuran = parseFloat(el.dataset.s); render(); },
   mode(el) { sellMode = el.dataset.m; sellInput = sellMode === 'rp' ? '' : '1'; render(); },
   quick(el) {
     const v = parseFloat(el.dataset.v);
@@ -859,7 +912,7 @@ const ACT = {
   tambahKeranjang() {
     const sel = D.items.find(b => b.id === sellSel);
     const raw = parseFloat(String(($('#sval') || {}).value || '').replace(',', '.'));
-    const h = hitung(sel, sellMode, raw);
+    const h = !sel ? null : (sel.unit === 'kg' && sellMode === 'ukuran') ? hitungUkuran(sel, sellUkuran, raw) : hitung(sel, sellMode, raw);
     if (!sel) { toast('Pilih barang dulu'); return; }
     if (!h) { toast(sel.unit === 'pcs' ? 'Jumlah harus bilangan bulat, minimal 1' : 'Isi jumlah atau nominal dengan benar'); return; }
     if (sel.stok !== null) {
@@ -869,7 +922,7 @@ const ACT = {
         return;
       }
     }
-    cart.push({ itemId: sel.id, name: sel.name, unit: sel.unit, price: sel.price, qty: h.qty, total: h.total });
+    cart.push({ itemId: sel.id, name: sel.name, unit: sel.unit, price: h.price != null ? h.price : sel.price, qty: h.qty, total: h.total });
     sellInput = isBerat(sel.unit) && sellMode === 'rp' ? '' : '1';
     render();
     toast('Ditambahkan ke keranjang');
@@ -903,7 +956,7 @@ const ACT = {
   },
   simpanBarang() {
     const d = readBarang(); if (!d) return;
-    D.items.push({ id: uid(), name: d.nama, price: d.harga, unit: d.unit, stok: d.stok });
+    D.items.push({ id: uid(), name: d.nama, price: d.harga, unit: d.unit, stok: d.stok, ukuran: d.ukuran });
     if (simpanD()) { closeDlg(); toast('Barang ditambahkan'); render(); }
   },
   editBarang(el) {
@@ -913,7 +966,7 @@ const ACT = {
   updateBarang(el) {
     const d = readBarang(); if (!d) return;
     const b = D.items.find(x => x.id === el.dataset.id); if (!b) return;
-    b.name = d.nama; b.price = d.harga; b.unit = d.unit; b.stok = d.stok;
+    b.name = d.nama; b.price = d.harga; b.unit = d.unit; b.stok = d.stok; b.ukuran = d.ukuran;
     if (simpanD()) { closeDlg(); toast('Barang diperbarui'); render(); }
   },
   hapusBarang(el) {
@@ -1065,6 +1118,8 @@ document.addEventListener('change', e => {
   if (id === 'rdate') {
     anchor = period === 'bulan' ? (e.target.value ? e.target.value + '-01' : today()) : (e.target.value || today());
     render();
+  } else if (id === 'bunit') {
+    const box = $('#bukuran'); if (box) box.hidden = e.target.value !== 'kg';
   } else if (id === 'hdate') {
     histDate = e.target.value || today();
     render();
