@@ -103,6 +103,13 @@ main{position:relative;z-index:2;margin-top:-52px;padding:0 14px 120px}
 .banner{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);width:calc(100% - 28px);max-width:452px;background:#0B2A6B;color:#fff;border-radius:16px;padding:10px 12px 10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .banner[hidden]{display:none}
 .banner button{border:0;border-radius:12px;padding:8px 12px;background:#FFC928;color:#0B2A6B;font-weight:800;cursor:pointer}
+.trow{display:grid;grid-template-columns:44px 1fr auto auto;gap:8px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
+.trow:first-child{border-top:0}
+.tjam{font-size:12px;color:var(--mut);font-weight:700}
+.tdet{font-size:13px;line-height:1.3;min-width:0;word-break:break-word}
+.tamt{font-weight:800;font-size:13px;white-space:nowrap}
+.tact{display:flex;gap:4px}
+.ib.s{width:28px;height:28px;border-radius:9px;font-size:12px}
 nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;display:flex;background:var(--card);border-radius:24px 24px 0 0;padding:10px 6px calc(env(safe-area-inset-bottom,0px) + 8px);box-shadow:0 -6px 22px rgba(30,111,232,.14);z-index:5}
 nav button{flex:1;border:0;background:none;color:var(--mut);font-weight:600;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0 8px;position:relative;cursor:pointer}
 nav button em{width:40px;height:40px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--ink);font-style:normal;font-size:18px}
@@ -149,8 +156,9 @@ const isBerat = u => u === 'liter' || u === 'kg';
 
 function lsGet(key, fb) { try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fb : v; } catch (e) { return fb; } }
 function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { toast('Penyimpanan HP penuh atau diblokir'); return false; } }
-function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
-function ssSet(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
+// Warung terakhir disimpan di HP, supaya tidak perlu PIN lagi saat aplikasi dibuka ulang
+function getAktif() { try { return localStorage.getItem('jualan.aktif'); } catch (e) { return null; } }
+function setAktif(id) { try { if (id == null) localStorage.removeItem('jualan.aktif'); else localStorage.setItem('jualan.aktif', id); } catch (e) {} }
 
 async function hashPin(pin, salt) {
   const bytes = new TextEncoder().encode(salt + ':' + pin);
@@ -170,7 +178,7 @@ const validPin = p => /^\d{4,6}$/.test(p);
 //   item: { id, name, price, unit: pcs|liter|kg, stok: null | angka }
 //   tx:   { id, date, time, total, bayar, kembali, lines: [{ itemId, name, unit, price, qty, total }] }
 let warungs = lsGet('jualan.warungs', []);
-let aktif = ssGet('jualan.aktif');
+let aktif = getAktif();
 let D = null;
 const dKey = id => 'jualan.d.' + id;
 
@@ -189,8 +197,8 @@ function bacaD(d) {
   return { items: Array.isArray(d.items) ? d.items.map(normItem) : [], tx: Array.isArray(d.tx) ? d.tx.map(normTx) : [], backupAt: d.backupAt || null };
 }
 function simpanD() { return lsSet(dKey(aktif), D); }
-function bukaWarung(id) { D = bacaD(lsGet(dKey(id), null)); aktif = id; ssSet('jualan.aktif', id); }
-function keluarWarung() { aktif = null; D = null; ssSet('jualan.aktif', null); loginId = null; loginMode = 'pilih'; view = 'home'; }
+function bukaWarung(id) { D = bacaD(lsGet(dKey(id), null)); aktif = id; setAktif(id); }
+function keluarWarung() { aktif = null; D = null; setAktif(null); loginId = null; loginMode = 'pilih'; view = 'home'; }
 const namaWarung = () => { const w = warungs.find(x => x.id === aktif); return w ? w.name : ''; };
 
 /* ================= State ================= */
@@ -208,6 +216,8 @@ let cart = [];
 let bayarInput = '';
 let editDraft = null;
 let pendingImport = null;
+let histSub = 'transaksi';   // transaksi | rekap
+let histDate = today();
 
 /* ================= Tema terang/gelap ================= */
 function getTema() { const t = lsGet('jualan.tema', 'sistem'); return ['sistem', 'light', 'dark'].includes(t) ? t : 'sistem'; }
@@ -546,10 +556,15 @@ function renderItems() {
 
 /* ================= Render: riwayat ================= */
 function renderHistory() {
-  if (!D.tx.length) {
-    $('#v').innerHTML = `<div class="c empty"><b>Belum ada riwayat</b>Setiap penjualan yang disimpan akan muncul di sini.</div>`;
-    return;
-  }
+  const seg = `<div class="seg">
+    <button class="${histSub === 'transaksi' ? 'on' : ''}" data-act="histSub" data-s="transaksi">Transaksi</button>
+    <button class="${histSub === 'rekap' ? 'on' : ''}" data-act="histSub" data-s="rekap">Rekap harian</button>
+  </div>`;
+  $('#v').innerHTML = seg + (histSub === 'rekap' ? rekapHarianHtml() : riwayatTxHtml());
+}
+
+function riwayatTxHtml() {
+  if (!D.tx.length) return `<div class="c empty"><b>Belum ada riwayat</b>Setiap penjualan yang disimpan akan muncul di sini.</div>`;
   const urut = D.tx.slice().sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   const grup = {};
   urut.forEach(t => { (grup[t.date] = grup[t.date] || []).push(t); });
@@ -557,19 +572,49 @@ function renderHistory() {
   Object.keys(grup).forEach(tgl => {
     const list = grup[tgl];
     const sub = list.reduce((a, t) => a + t.total, 0);
-    html += `<div class="day"><div>${labelPendek(tgl)}</div><span>${rp(sub)}</span></div>`;
+    html += `<div class="day"><div>${labelPendek(tgl)}</div><span>${rp(sub)}</span></div><div class="c" style="padding:4px 12px">`;
     list.forEach(t => {
-      html += `<div class="c" style="padding:12px 14px">
-        <div class="row" style="margin-bottom:6px"><span class="sm">${esc(t.time)}</span>
-          <div><button class="ib" data-act="editTx" data-id="${esc(t.id)}" aria-label="Ubah">✎</button>
-          <button class="ib red" data-act="hapusTx" data-id="${esc(t.id)}" aria-label="Hapus">🗑</button></div></div>
-        ${t.lines.map(l => `<div class="row" style="padding:3px 0"><span>${esc(l.name)} <span class="sm">${fmt(l.qty)} ${unitLabel(l.unit)} × ${rp(l.price)}</span></span><span class="amt">${rp(l.total)}</span></div>`).join('')}
-        <div class="row" style="border-top:1px dashed var(--line);margin-top:6px;padding-top:6px"><b>Total</b><b>${rp(t.total)}</b></div>
-        ${t.bayar !== null ? `<div class="sm">Dibayar ${rp(t.bayar)} · kembali ${rp(t.kembali || 0)}</div>` : ''}
-      </div>`;
+      const ringkas = t.lines.map(l => `${esc(l.name)} ${fmt(l.qty)} ${unitLabel(l.unit)}`).join(' · ');
+      html += `<div class="trow">
+        <div class="tjam">${esc(t.time)}</div>
+        <div class="tdet">${ringkas}</div>
+        <div class="tamt">${rp(t.total)}</div>
+        <div class="tact">
+          <button class="ib s" data-act="editTx" data-id="${esc(t.id)}" aria-label="Ubah">✎</button>
+          <button class="ib s red" data-act="hapusTx" data-id="${esc(t.id)}" aria-label="Hapus">🗑</button>
+        </div></div>`;
     });
+    html += `</div>`;
   });
-  $('#v').innerHTML = html;
+  return html;
+}
+
+function rekapHarianHtml() {
+  const list = D.tx.filter(t => t.date === histDate);
+  const total = list.reduce((a, t) => a + t.total, 0);
+  const map = {};
+  list.forEach(t => t.lines.forEach(l => {
+    const key = l.name + '|' + l.unit;
+    if (!map[key]) map[key] = { name: l.name, unit: l.unit, qty: 0, total: 0 };
+    map[key].qty = r2(map[key].qty + l.qty);
+    map[key].total += l.total;
+  }));
+  const rows = Object.values(map).sort((a, b) => b.qty - a.qty || b.total - a.total);
+  let html = `<div class="c">
+      <div class="fr" style="margin-bottom:0"><label for="hdate">Tanggal</label><input type="date" id="hdate" value="${histDate}"></div>
+      <p class="note">${labelPendek(histDate)}, dihitung dari jam 00.00 sampai 24.00</p>
+    </div>
+    <div class="c bc"><small>Total ${labelPendek(histDate)}</small><b>${rp(total)}</b><small>${list.length} transaksi · ${rows.length} jenis barang</small></div>`;
+  if (!rows.length) {
+    html += `<div class="c empty"><b>Belum ada penjualan</b>Tidak ada transaksi pada tanggal ini.</div>`;
+  } else {
+    html += `<div class="c"><h3>Barang terlaris</h3>` + rows.map((x, i) => `
+      <div class="li"><div class="cir">${i + 1}</div>
+        <div><b>${esc(x.name)}</b><span class="sm">${fmt(x.qty)} ${unitLabel(x.unit)}</span></div>
+        <div class="amt">${rp(x.total)}</div></div>`).join('') + `</div>`;
+    html += `<p class="note">Diurutkan dari jumlah terbanyak. Pcs, liter, dan kg dihitung sebagai angka biasa.</p>`;
+  }
+  return html;
 }
 
 /* ================= Render: setelan ================= */
@@ -595,7 +640,7 @@ function renderSettings() {
       <button class="menu" data-act="ekspor">💾 Ekspor data (backup)</button>
       <div class="sm" style="padding:0 0 8px 34px">Backup terakhir: ${backup}</div>
       <button class="menu" data-act="impor">📥 Impor data dari file</button>
-      <button class="menu" data-act="keluar">🚪 Keluar dari warung ini</button>
+      <button class="menu" data-act="keluar">🔁 Ganti warung</button>
       <button class="menu red" data-act="hapusWarung">🗑 Hapus warung ini</button>
     </div>
     <div class="c"><div class="sm">Versi aplikasi: 3 · Data tersimpan di HP ini.</div></div>
@@ -778,7 +823,7 @@ const ACT = {
   buatWarung() { buatWarung(); },
   pilihWarung(el) { loginId = el.dataset.id; render(); },
   masuk(el) { masukWarung(el.dataset.id, ($('#pin') || { value: '' }).value.trim()); },
-  keluar() { keluarWarung(); ssSet('jualan.aktif', null); render(); toast('Sudah keluar'); },
+  keluar() { keluarWarung(); setAktif(null); render(); toast('Pilih warung lain'); },
 
   // navigasi & rekap
   period(el) { period = el.dataset.p; render(); },
@@ -877,6 +922,7 @@ const ACT = {
   },
 
   // riwayat
+  histSub(el) { histSub = el.dataset.s; render(); },
   editTx(el) {
     const t = D.tx.find(x => x.id === el.dataset.id); if (!t) return;
     editDraft = { id: t.id, date: t.date, lines: t.lines.map(l => ({ ...l, origQty: l.qty, origTotal: l.total })) };
@@ -972,7 +1018,7 @@ const ACT = {
     warungs = warungs.filter(x => x.id !== w.id);
     lsSet('jualan.warungs', warungs);
     try { localStorage.removeItem(dKey(w.id)); } catch (e) {}
-    keluarWarung(); ssSet('jualan.aktif', null);
+    keluarWarung(); setAktif(null);
     closeDlg(); render(); toast('Warung dihapus');
   }
 };
@@ -997,6 +1043,9 @@ document.addEventListener('change', e => {
   const id = e.target.id;
   if (id === 'rdate') {
     anchor = period === 'bulan' ? (e.target.value ? e.target.value + '-01' : today()) : (e.target.value || today());
+    render();
+  } else if (id === 'hdate') {
+    histDate = e.target.value || today();
     render();
   } else if (id === 'sdate') {
     sellDate = e.target.value || today();
@@ -1027,7 +1076,7 @@ dlg.addEventListener('click', e => { if (e.target === dlg) closeDlg(); });
 /* ================= Mulai ================= */
 applyTema();
 if (aktif && warungs.some(w => w.id === aktif)) { bukaWarung(aktif); }
-else { aktif = null; ssSet('jualan.aktif', null); }
+else { aktif = null; setAktif(null); }
 render();
 
 // Pemberitahuan versi baru

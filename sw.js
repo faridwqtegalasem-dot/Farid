@@ -1,6 +1,6 @@
 // Service worker: menyimpan file aplikasi agar bisa dibuka offline.
 // Setiap kali file aplikasi diubah, naikkan nomor versi CACHE di bawah ini.
-const CACHE = 'jualan-v3';
+const CACHE = 'jualan-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
