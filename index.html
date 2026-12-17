@@ -135,7 +135,7 @@ main{position:relative;z-index:2;margin-top:-52px;padding:0 14px 120px}
 .scan-list .li b{font-size:13px}
 .scan-foot{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
 .scan-foot .frow{display:flex;gap:8px;align-items:center}
-.scan-foot .frow input{flex:1;min-width:0;padding:9px 10px;font-size:14px}
+.scan-foot .frow input{flex:1;min-width:0;border:0;border-radius:14px;background:var(--soft);padding:11px 14px;font-size:15px;font-weight:700;outline:0}
 .scan-foot .kembali{margin:4px 0}
 .scan-foot .btn{padding:12px;margin-top:6px}
 .qty span{min-width:34px;text-align:center}
@@ -648,7 +648,7 @@ function renderItemList() {
       <div class="cir">${esc(b.name.charAt(0).toUpperCase())}</div>
       <div><b>${esc(b.name)}</b><span class="sm">${rp(b.price)} / ${unitLabel(b.unit)}${b.stok !== null ? ' · stok ' + fmt(b.stok) + ' ' + unitLabel(b.unit) : ''}</span></div>
       ${b.stok !== null ? `<button class="pill" style="padding:7px 10px;font-size:12px" data-act="stokTambah" data-id="${esc(b.id)}">＋ Stok</button>` : ''}
-      <button class="ib" data-act="editBarang" data-id="${esc(b.id)}" aria-label="Edit">✎</button>
+      ${b.barcode ? '' : `<button class="ib" data-act="editBarang" data-id="${esc(b.id)}" aria-label="Edit">✎</button>`}
       <button class="ib red" data-act="hapusBarang" data-id="${esc(b.id)}" aria-label="Hapus">🗑</button>
     </div>`).join('');
 }
@@ -847,7 +847,6 @@ function renderScanShell() {
         <div class="row" style="margin:0"><b>Total</b><div class="amt" id="scantotal" style="font-size:17px"></div></div>
         <div class="frow" style="margin-top:6px">
           <input type="number" id="bayar" inputmode="numeric" min="0" placeholder="Uang diterima">
-          <input type="date" id="sdate" aria-label="Tanggal penjualan">
         </div>
         <div class="kembali" id="kembali"></div>
         <button class="btn" id="scansimpan" data-act="simpanTx">Simpan transaksi</button>
@@ -861,7 +860,7 @@ function renderScanCart() {
   const total = cart.reduce((a, l) => a + l.total, 0);
   list.innerHTML = cart.length ? cart.map((l, i) => `
     <div class="li">
-      <div style="flex:1;min-width:0"><b>${esc(l.name)}</b> <button class="ib s" data-act="bukaEdit" data-id="${esc(l.itemId)}" aria-label="Edit barang">✎</button><span class="sm">${rp(l.price)} / ${unitLabel(l.unit)}</span></div>
+      <div style="flex:1;min-width:0"><b>${esc(l.name)}</b> <span class="sm">${rp(l.price)} / ${unitLabel(l.unit)}</span></div>
       <div class="qty" style="flex:none">
         <button class="ib s" data-act="scanQty" data-i="${i}" data-d="-1" aria-label="Kurangi">−</button>
         <span>${fmt(l.qty)}</span>
