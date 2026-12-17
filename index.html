@@ -118,6 +118,26 @@ main{position:relative;z-index:2;margin-top:-52px;padding:0 14px 120px}
 .cam-frame{position:absolute;left:12%;right:12%;top:24%;bottom:24%;border:3px solid #FFC928;border-radius:16px;box-shadow:0 0 0 999px rgba(5,15,40,.35);pointer-events:none}
 .cam-msg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.7);padding:0 10px}
 .qty{display:flex;align-items:center;gap:6px;font-weight:800}
+.scan-top .cam-wrap{height:150px;aspect-ratio:auto;border-radius:14px}
+.scan-top .cam-frame{left:22%;right:22%;top:22%;bottom:22%;border-width:2px}
+.scan-top .cam-msg{font-size:11px;bottom:4px}
+.scan-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.scan-row input{flex:1;min-width:0;padding:9px 12px;font-size:14px}
+.scan-row .mini{border:2px solid var(--pri);background:none;color:var(--pri);border-radius:12px;padding:8px 10px;font-weight:800;font-size:12px;white-space:nowrap;cursor:pointer}
+.scan-row .mini.on{background:var(--pri);color:#fff}
+.editcard{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:8px 12px;border-radius:14px;background:var(--soft);font-size:13px}
+.editcard b{word-break:break-word}
+.editcard button{border:0;border-radius:10px;padding:7px 14px;background:var(--pri);color:#fff;font-weight:800;cursor:pointer;flex:none}
+.scan-cart{padding:12px 14px}
+.scan-cart .row{margin:0}
+.scan-list{max-height:118px;overflow:auto;margin-top:4px}
+.scan-list .li{padding:6px 0;gap:8px}
+.scan-list .li b{font-size:13px}
+.scan-foot{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.scan-foot .frow{display:flex;gap:8px;align-items:center}
+.scan-foot .frow input{flex:1;min-width:0;padding:9px 10px;font-size:14px}
+.scan-foot .kembali{margin:4px 0}
+.scan-foot .btn{padding:12px;margin-top:6px}
 .qty span{min-width:34px;text-align:center}
 nav .ctr em{width:58px;height:58px;margin-top:-30px;background:linear-gradient(135deg,#3D9BFF,#1668E0);color:#fff;border:4px solid var(--card);box-shadow:0 8px 18px rgba(30,111,232,.35)}
 nav .ctr svg{display:block}
@@ -128,6 +148,18 @@ nav .on{color:var(--pri);font-weight:800}
 nav .on em{background:linear-gradient(135deg,#3D9BFF,#1668E0);color:#fff;box-shadow:0 0 0 4px rgba(61,155,255,.18)}
 dialog{border:0;border-radius:24px;padding:20px;width:calc(100% - 28px);max-width:440px;max-height:88vh;overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog::backdrop{background:rgba(5,15,40,.55)}
+.fm{padding:0}
+.fm h3{margin:0 0 8px;font-size:17px}
+.fm .fr{padding:7px 12px;margin-bottom:6px;border-radius:14px;gap:2px}
+.fm .fr label{font-size:11px}
+.fm .fr input,.fm .fr select{font-size:15px;padding:0}
+.fm .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fm .grid2 .fr{margin-bottom:0}
+.fm .cek{margin:2px 0 6px;font-size:14px}
+.fm .note{font-size:12px;margin:0 0 8px}
+.fm .bts{gap:8px}
+.fm .bts .btn{padding:12px;font-size:15px}
+.fm .fr input[type=checkbox]{width:18px;height:18px}
 dialog h3{margin:0 0 12px;font-size:18px;font-weight:800}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 96px);transform:translateX(-50%);background:#0B2A6B;color:#fff;padding:10px 18px;border-radius:14px;font-weight:700;z-index:40;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
 #toast.on{opacity:1}
@@ -717,6 +749,9 @@ function renderSettings() {
 /* ================= Scan barcode ================= */
 let camStream = null, camTimer = null, camToken = 0, detector = null, scanBusy = false;
 let audioCtx = null;
+let scanEdit = false;
+let lastEditId = null;
+let pendingEdit = null;
 document.addEventListener('pointerdown', () => primeAudio(), { capture: true, passive: true });
 function primeAudio() {
   try {
@@ -788,28 +823,40 @@ function renderScan() {
   renderScanCart();
 }
 
+function editCardHtml() {
+  const b = lastEditId ? D.items.find(x => x.id === lastEditId) : null;
+  if (!scanEdit || !b) return '';
+  return `<div class="editcard"><span>✎ <b>${esc(b.name)}</b></span><button data-act="bukaEdit" data-id="${esc(b.id)}">Edit</button></div>`;
+}
+
 function renderScanShell() {
   primeAudio();
   $('#v').innerHTML = `
-    <div class="c" style="padding:12px">
+    <div class="c scan-top" style="padding:12px 12px 10px">
       <div class="cam-wrap">
         <video id="cam" autoplay playsinline muted></video>
         <div class="cam-frame"></div>
         <div class="cam-msg" id="camMsg">Membuka kamera…</div>
       </div>
-      <div class="fr" style="margin:12px 0 0"><label for="scanmanual">Scanner kabel/bluetooth, atau ketik barcode lalu Enter</label>
-        <input id="scanmanual" type="text" autocomplete="off" placeholder="Contoh: 8998866200011"></div>
+      <div class="scan-row">
+        <input id="scanmanual" type="text" autocomplete="off" placeholder="Ketik barcode + Enter">
+        <button class="mini ${scanEdit ? 'on' : ''}" id="scanedit" data-act="toggleScanEdit">✎ Edit ${scanEdit ? 'ON' : 'OFF'}</button>
+      </div>
+      <div id="editcardbox">${editCardHtml()}</div>
     </div>
-    <div class="c">
-      <div class="row"><h3 style="margin:0">Keranjang</h3><span class="sm" id="scancount"></span></div>
-      <div id="scanlist" style="margin-top:8px"></div>
-      <div class="row" style="border-top:1px solid var(--line);padding-top:12px;margin:8px 0 12px"><b>Total</b><div class="amt" id="scantotal" style="font-size:18px"></div></div>
-      <div class="fr"><label for="bayar">Uang diterima (opsional)</label>
-        <input type="number" id="bayar" inputmode="numeric" min="0" placeholder="Contoh: 20000"></div>
-      <div class="kembali" id="kembali"></div>
-      <div class="fr"><label for="sdate">Tanggal penjualan</label><input type="date" id="sdate"></div>
-      <button class="btn" id="scansimpan" data-act="simpanTx">Simpan transaksi</button>
-      <div class="bts"><button class="btn sec" data-act="kosongkan">Kosongkan</button></div>
+    <div class="c scan-cart">
+      <div class="row"><h3 style="margin:0;font-size:15px">Keranjang <span class="sm" id="scancount"></span></h3>
+        <button class="btn sec" data-act="kosongkan" style="width:auto;padding:4px 10px;font-size:12px;margin:0;border-width:1px">Kosongkan</button></div>
+      <div id="scanlist" class="scan-list"></div>
+      <div class="scan-foot">
+        <div class="row" style="margin:0"><b>Total</b><div class="amt" id="scantotal" style="font-size:17px"></div></div>
+        <div class="frow" style="margin-top:6px">
+          <input type="number" id="bayar" inputmode="numeric" min="0" placeholder="Uang diterima">
+          <input type="date" id="sdate" aria-label="Tanggal penjualan">
+        </div>
+        <div class="kembali" id="kembali"></div>
+        <button class="btn" id="scansimpan" data-act="simpanTx">Simpan transaksi</button>
+      </div>
     </div>`;
   startCam();
 }
@@ -819,7 +866,7 @@ function renderScanCart() {
   const total = cart.reduce((a, l) => a + l.total, 0);
   list.innerHTML = cart.length ? cart.map((l, i) => `
     <div class="li">
-      <div style="flex:1;min-width:0"><b>${esc(l.name)}</b><span class="sm">${rp(l.price)} / ${unitLabel(l.unit)}</span></div>
+      <div style="flex:1;min-width:0"><b>${esc(l.name)}</b> <button class="ib s" data-act="bukaEdit" data-id="${esc(l.itemId)}" aria-label="Edit barang">✎</button><span class="sm">${rp(l.price)} / ${unitLabel(l.unit)}</span></div>
       <div class="qty" style="flex:none">
         <button class="ib s" data-act="scanQty" data-i="${i}" data-d="-1" aria-label="Kurangi">−</button>
         <span>${fmt(l.qty)}</span>
@@ -882,10 +929,22 @@ async function scanTick() {
 function handleCode(raw, dariKamera) {
   const code = String(raw || '').trim();
   if (!code || !aktif || !D) return;
+  if (dlg && dlg.open) return;
   if (dariKamera) {
     const now = Date.now();
     if (lastSeen[code] && now - lastSeen[code] < 2000) return;
     lastSeen[code] = now;
+  }
+  if (scanEdit) {
+    const b = D.items.find(x => x.barcode === code);
+    if (b) {
+      beep('ok');
+      if (navigator.vibrate) navigator.vibrate(60);
+      lastEditId = b.id;
+      const box = $('#editcardbox');
+      if (box) box.innerHTML = editCardHtml();
+      return;
+    }
   }
   const hasil = addByCode(code);
   if (hasil === 'ok') {
@@ -927,6 +986,11 @@ function render() {
   else if (view === 'history') renderHistory();
   else if (view === 'settings') renderSettings();
   else if (view === 'scan') renderScan();
+  if (view === 'items' && pendingEdit) {
+    const eb = D.items.find(x => x.id === pendingEdit);
+    pendingEdit = null;
+    if (eb) openDlg(formBarang(eb));
+  }
 }
 function go(v) { if (view === 'scan' && v !== 'scan') stopCam(); view = v; window.scrollTo(0, 0); render(); }
 
@@ -935,10 +999,11 @@ function formBarang(b, pre) {
   const edit = !!b;
   const unit = b ? b.unit : 'pcs';
   const lacak = b ? b.stok !== null : false;
-  return `
+  return `<div class="fm">
     <h3>${edit ? 'Edit barang' : (pre ? 'Barang baru dari scan' : 'Tambah barang baru')}</h3>
     <div class="fr"><label for="bnama">Nama barang</label>
-      <input id="bnama" type="text" maxlength="60" placeholder="Contoh: Pertalite / Telur / Kopi Susu" value="${edit ? esc(b.name) : ''}"></div>
+      <input id="bnama" type="text" maxlength="60" placeholder="Contoh: Nexstar Leci" value="${edit ? esc(b.name) : ''}"></div>
+    <div class="grid2">
     <div class="fr"><label for="bbarcode">Barcode (opsional)</label><input id="bbarcode" type="text" maxlength="40" autocomplete="off" placeholder="Scan atau ketik" value="${esc(b ? (b.barcode || '') : (pre || ''))}"></div>
     <div class="fr"><label for="bunit">Satuan</label>
       <select id="bunit">
@@ -946,6 +1011,7 @@ function formBarang(b, pre) {
         <option value="liter" ${unit === 'liter' ? 'selected' : ''}>liter</option>
         <option value="kg" ${unit === 'kg' ? 'selected' : ''}>kg</option>
       </select></div>
+    </div>
     <div class="fr"><label for="bharga">Harga per satuan (Rp)</label>
       <input id="bharga" type="number" inputmode="numeric" min="0" step="1" placeholder="Contoh: 26500" value="${edit ? b.price : ''}"></div>
     <div id="bukuran" ${unit === 'kg' ? '' : 'hidden'}>
@@ -957,11 +1023,12 @@ function formBarang(b, pre) {
     <label class="cek"><input type="checkbox" id="blacak" ${lacak ? 'checked' : ''}> Catat stok barang ini</label>
     <div class="fr" id="bstokbox" ${lacak ? '' : 'hidden'}><label for="bstok">Stok sekarang</label>
       <input id="bstok" type="number" inputmode="decimal" min="0" step="any" value="${lacak ? b.stok : ''}" placeholder="Contoh: 20"></div>
-    ${edit ? '<p class="note" style="margin:0 0 12px">Perubahan harga hanya berlaku untuk penjualan berikutnya.</p>' : ''}
+    ${edit ? '<p class="note">Perubahan harga hanya berlaku untuk penjualan berikutnya.</p>' : ''}
     <div class="bts">
       <button class="btn sec" data-act="tutup">Batal</button>
       <button class="btn" data-act="${edit ? 'updateBarang' : 'simpanBarang'}" data-id="${edit ? esc(b.id) : ''}">Simpan</button>
-    </div>`;
+    </div>
+  </div>`;
 }
 
 function readBarang(selfId) {
@@ -1293,6 +1360,17 @@ const ACT = {
     render();
   },
   kosongkan() { cart = []; bayarInput = ''; render(); toast('Keranjang dikosongkan'); },
+  bukaEdit(el) {
+    pendingEdit = el.dataset.id;
+    go('items');
+  },
+  toggleScanEdit() {
+    scanEdit = !scanEdit;
+    const tb = $('#scanedit');
+    if (tb) { tb.classList.toggle('on', scanEdit); tb.textContent = '✎ Edit ' + (scanEdit ? 'ON' : 'OFF'); }
+    const box = $('#editcardbox'); if (box) box.innerHTML = editCardHtml();
+    toast(scanEdit ? 'Mode edit aktif: scan barang untuk diedit' : 'Mode edit mati: scan masuk keranjang');
+  },
   tema(el) { lsSet('jualan.tema', el.dataset.t); applyTema(); render(); },
   simpanNama() {
     const nama = $('#wnama').value.trim();
